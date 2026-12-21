@@ -181,16 +181,16 @@ Fixes #123
 
 ## Release Process
 
-1. Update version in `pyproject.toml`
-2. Update CHANGELOG
-3. Create git tag
-4. GitHub Actions publishes to PyPI
+1. Record changes under `## [Unreleased]` in `CHANGELOG.md`, and set the version in `pyproject.toml`.
+2. To release, rename that section to `## [X.Y.Z] - YYYY-MM-DD` and merge it.
+3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+4. The release workflow creates a **draft** GitHub Release with that changelog section as its notes (it fails if the section is missing). Publish the draft on the Releases page; that starts the PyPI publish workflow.
 
 ## Getting Help
 
 - **Questions**: Open a GitHub Discussion
 - **Bugs**: Open a GitHub Issue
-- **Security**: Email maintainers directly
+- **Security**: Report privately via [GitHub](https://github.com/incredlabs/liath/security/advisories/new)
 
 ## Code of Conduct
 
@@ -200,4 +200,4 @@ Fixes #123
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+By contributing, you agree that your contributions will be licensed under the GNU General Public License v3.0 (GPL-3.0), the project's license.
