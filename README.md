@@ -4,7 +4,7 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/liath.svg)](https://pypi.org/project/liath/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-mkdocs-blue.svg)](https://docs.incredlabs.com/liath)
 
 **[Website](https://liath.incredlabs.com) · [Documentation](https://docs.incredlabs.com/liath) · [ORMDB (sibling project)](https://ormdb.incredlabs.com)**
@@ -262,9 +262,16 @@ poetry install --with docs
 poetry run pytest
 ```
 
+## Releasing
+
+1. Record changes under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), and set the version in `pyproject.toml`.
+2. To release, rename that section to `## [X.Y.Z] - YYYY-MM-DD` and merge it.
+3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+4. The release workflow creates a **draft** GitHub Release with that changelog section as its notes (it fails if the section is missing). Publish the draft on the Releases page; that starts the PyPI publish workflow.
+
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
+GNU General Public License v3.0 (GPL-3.0) - see [LICENSE](LICENSE) for details.
 
 ---
 
