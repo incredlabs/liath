@@ -23,4 +23,4 @@ except PackageNotFoundError:
     __version__ = "0.1.0"  # Fallback for development
 
 __author__ = "Dipankar Sarkar"
-__email__ = "me@dipankar.name"
+__email__ = "25072+dipankar@users.noreply.github.com"

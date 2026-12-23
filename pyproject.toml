@@ -2,7 +2,7 @@
 name = "liath"
 version = "0.1.0"
 description = "An AI-powered database system with key-value storage, vector search, and AI capabilities"
-authors = ["Dipankar Sarkar <me@dipankar.name>"]
+authors = ["Dipankar Sarkar <25072+dipankar@users.noreply.github.com>"]
 readme = "README.md"
 license = "GPL-3.0-only"
 repository = "https://github.com/incredlabs/liath"
