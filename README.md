@@ -1,6 +1,6 @@
 # Liath
 
-**The SQLite for AI agents.** Programmable memory that agents query with sandboxed Lua — key-value storage, embeddings, and vector search in a single Python dependency. Store data, run queries, and build AI workflows without standing up a server.
+**The SQLite for AI agents.** Programmable memory that agents query with Lua, sandboxed by default (no file, process or native-module access) — key-value storage, embeddings, and vector search in a single Python dependency. Store data, run queries, and build AI workflows without standing up a server.
 
 [![PyPI version](https://img.shields.io/pypi/v/liath.svg)](https://pypi.org/project/liath/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
@@ -188,12 +188,19 @@ liath-cli --data-dir ./data
 ### HTTP API
 
 ```bash
-liath-server --host 0.0.0.0 --port 5000 --data-dir ./data
+export LIATH_API_TOKEN="$(openssl rand -hex 32)"
+liath-server --port 5000 --data-dir ./data
 ```
+
+The server listens on `127.0.0.1` by default and every request needs
+`Authorization: Bearer <token>`. Without `LIATH_API_TOKEN` (or `--token`) a
+random token is generated and printed at startup. Use `--host 0.0.0.0` to
+accept remote connections, and `--no-auth` only on a trusted machine.
 
 ```bash
 # Execute queries via HTTP
 curl -X POST http://localhost:5000/query \
+  -H "Authorization: Bearer $LIATH_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"namespace": "default", "query": "return db:get(\"key\")"}'
 ```
