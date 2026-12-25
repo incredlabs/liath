@@ -5,8 +5,37 @@ This module provides the abstract base class that all Liath plugins
 must inherit from.
 """
 
+import os
 from abc import ABC, abstractmethod
 from lupa import unpacks_lua_table
+
+
+def safe_join(base_dir, name):
+    """Join ``name`` onto ``base_dir`` and make sure the result stays inside it.
+
+    Plugins that take file or folder names from Lua queries should build
+    paths with this rather than ``os.path.join``.
+
+    Args:
+        base_dir: Directory the result must stay within.
+        name: Relative path supplied by the caller.
+
+    Returns:
+        The absolute, resolved path.
+
+    Raises:
+        ValueError: If ``name`` is empty, absolute, or resolves (after
+            following symlinks and '..') to somewhere outside ``base_dir``.
+    """
+    if not isinstance(name, str) or not name or '\x00' in name:
+        raise ValueError("Invalid path")
+    if os.path.isabs(name) or os.path.splitdrive(name)[0]:
+        raise ValueError("Absolute paths are not allowed")
+    base = os.path.realpath(base_dir)
+    target = os.path.realpath(os.path.join(base, name))
+    if target == base or os.path.commonpath([base, target]) != base:
+        raise ValueError("Path is outside the allowed directory")
+    return target
 
 
 class PluginBase(ABC):

@@ -48,7 +48,7 @@ mkdocs-literate-nav = "^0.6"
 mkdocs-section-index = "^0.3"
 
 [tool.poetry.scripts]
-liath-server = 'liath.server:run_server'
+liath-server = 'liath.server:main'
 liath-cli = 'liath.cli_entry:main'
 
 [build-system]

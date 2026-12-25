@@ -5,7 +5,7 @@ Liath uses Lua as its query language, giving you a full programming environment 
 ## Why Lua?
 
 - **Expressive**: Write complex logic naturally
-- **Sandboxed**: Safe execution environment
+- **Sandboxed**: by default queries can't use `io`, `os` (beyond the clock and date), `debug`, `loadfile`/`dofile`, bytecode or native modules, and can't reach private attributes of Python objects. Pass `unsafe_lua=True` to `Database` (or set `LIATH_UNSAFE_LUA=1`) to lift this for trusted, single-user setups.
 - **Extensible**: Plugins add functions to Lua
 - **Fast**: LuaJIT-compatible for high performance
 
@@ -148,6 +148,12 @@ print(result)  # Output: Hello, World!
 ## Working with JSON
 
 Store and retrieve structured data:
+
+!!! note
+    `cjson` is a native (C) module, and the default Lua sandbox doesn't load
+    native modules. Either install a pure-Lua JSON library such as `dkjson`
+    (`db.install_package(namespace, "dkjson")`, then `require("dkjson")`), or
+    run with `unsafe_lua=True` / `LIATH_UNSAFE_LUA=1` on a trusted setup.
 
 ```python
 # Store JSON
