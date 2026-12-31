@@ -12,28 +12,42 @@ liath-server [OPTIONS]
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--host` | `0.0.0.0` | Server bind address |
+| `--host` | `127.0.0.1` | Server bind address (`0.0.0.0` to accept remote connections) |
 | `--port` | `5000` | Server port |
 | `--data-dir` | `./data` | Data directory path |
 | `--storage` | `auto` | Storage backend: `auto`, `rocksdb`, `leveldb` |
+| `--token` | `$LIATH_API_TOKEN` | Bearer token clients must send; a random one is generated and printed if unset |
+| `--no-auth` | off | Accept requests without a token (also `LIATH_NO_AUTH=1`). Trusted local use only |
+| `--unsafe-lua` | off | Run queries with the full Lua standard library and native modules (also `LIATH_UNSAFE_LUA=1`). Trusted clients only |
 | `--help` | - | Show help message |
 
 ### Examples
 
 ```bash
-# Default configuration
+# Default configuration: 127.0.0.1:5000, random token printed at startup
 liath-server
 
-# Custom host and port
-liath-server --host 127.0.0.1 --port 8080
+# Choose the token and port
+LIATH_API_TOKEN=change-me liath-server --port 8080
 
-# Production configuration
-liath-server --host 0.0.0.0 --port 5000 --data-dir /var/lib/liath --storage rocksdb
+# Accept remote connections (put TLS in front, e.g. a reverse proxy)
+LIATH_API_TOKEN=change-me liath-server --host 0.0.0.0 --port 5000 --data-dir /var/lib/liath --storage rocksdb
 ```
 
 ## Authentication
 
-Currently, the API uses username/password authentication. Include credentials in requests where noted.
+Every request must include the server's token:
+
+```
+Authorization: Bearer <token>
+```
+
+Requests without it get `401`. The examples below omit the header for
+brevity; add `-H "Authorization: Bearer $LIATH_API_TOKEN"` to each.
+
+`/login` and `/create_user` manage Liath user accounts; passwords are stored
+as salted PBKDF2-SHA256 hashes. Accounts created before hashing was added are
+re-hashed on their next successful login.
 
 ## Endpoints
 

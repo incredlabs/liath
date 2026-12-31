@@ -2,7 +2,7 @@ import os
 import shutil
 import json
 from datetime import datetime
-from liath.plugin_base import PluginBase
+from liath.plugin_base import PluginBase, safe_join
 
 class BackupRestorePlugin(PluginBase):
     def initialize(self, context):
@@ -28,8 +28,14 @@ class BackupRestorePlugin(PluginBase):
         return {"backups": backups}
 
     def restore_backup(self, backup_name):
-        backup_path = os.path.join(self.backup_dir, backup_name)
-        if not os.path.exists(backup_path):
+        # Only direct children of this namespace's backup folder can be restored.
+        if not isinstance(backup_name, str) or os.path.basename(backup_name) != backup_name:
+            return {"status": "error", "message": "Invalid backup name"}
+        try:
+            backup_path = safe_join(self.backup_dir, backup_name)
+        except ValueError:
+            return {"status": "error", "message": "Invalid backup name"}
+        if not os.path.isdir(backup_path):
             return {"status": "error", "message": "Backup not found"}
         shutil.rmtree(self.data_dir)
         shutil.copytree(backup_path, self.data_dir)

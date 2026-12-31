@@ -1,4 +1,4 @@
-from liath.plugin_base import PluginBase
+from liath.plugin_base import PluginBase, safe_join
 import os
 
 class FilePlugin(PluginBase):
@@ -15,19 +15,19 @@ class FilePlugin(PluginBase):
         }
 
     def read(self, filename):
-        file_path = os.path.join(self.data_dir, filename)
+        file_path = safe_join(self.data_dir, filename)
         if os.path.exists(file_path):
             with open(file_path, 'r') as f:
                 return f.read()
         return None
 
     def write(self, filename, content):
-        file_path = os.path.join(self.data_dir, filename)
+        file_path = safe_join(self.data_dir, filename)
         with open(file_path, 'w') as f:
             f.write(content)
 
     def delete(self, filename):
-        file_path = os.path.join(self.data_dir, filename)
+        file_path = safe_join(self.data_dir, filename)
         if os.path.exists(file_path):
             os.remove(file_path)
 

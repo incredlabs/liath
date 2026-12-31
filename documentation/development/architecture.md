@@ -237,7 +237,7 @@ data_dir/
 
 ### Why Lua?
 
-- Sandboxed execution environment
+- Sandboxed by default (no io/os/debug, bytecode or native modules); `unsafe_lua` opts out
 - Lightweight and fast (LuaJIT compatible)
 - Easy to embed (via lupa)
 - Expressive for data manipulation

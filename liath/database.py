@@ -16,7 +16,10 @@ import tempfile
 import shutil
 import subprocess
 import hashlib
+import hmac
 import binascii
+import re
+import warnings
 
 from liath.plugin_base import PluginBase
 from liath.storage.leveldb_storage import LevelDBStorage
@@ -27,6 +30,105 @@ try:
     from liath.storage.rocksdb_storage import RocksDBStorage
 except ImportError:
     pass  # RocksDB not available
+
+
+# Namespace names become file and directory names under data_dir, so keep them
+# to a conservative character set: a letter or digit first, then letters,
+# digits, '_' or '-', up to 64 characters.
+NAMESPACE_NAME_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+# Names that would collide with files Liath itself keeps in data_dir.
+RESERVED_NAMESPACE_NAMES = frozenset({'auth'})
+
+# Environment variable that turns the Lua sandbox off (see Database.__init__).
+UNSAFE_LUA_ENV = 'LIATH_UNSAFE_LUA'
+
+# Lua run after the runtime is created when the sandbox is on. It removes the
+# parts of the standard library that reach the host: file and process access
+# (io, most of os), the debug library, loading files or bytecode, and loading
+# native modules. Pure-Lua modules on package.path can still be required (as
+# source text).
+_LUA_SANDBOX_SCRIPT = """
+local raw_load = load
+local raw_open = io.open
+local searchpath = package.searchpath
+local safe_os = {
+    clock = os.clock, date = os.date, difftime = os.difftime, time = os.time,
+}
+os = safe_os
+io = nil
+debug = nil
+dofile = nil
+loadfile = nil
+-- Text chunks only: no precompiled bytecode.
+load = function(chunk, chunkname, mode, ...)
+    if select("#", ...) > 0 then
+        return raw_load(chunk, chunkname, "t", ...)
+    end
+    return raw_load(chunk, chunkname, "t")
+end
+package.loadlib = nil
+package.cpath = ""
+-- Lua-module searcher that loads source text only.
+local function lua_source_searcher(name)
+    local path, err = searchpath(name, package.path)
+    if not path then
+        return "\\n\\t" .. err
+    end
+    local f = raw_open(path, "rb")
+    if not f then
+        return "\\n\\tcannot open " .. path
+    end
+    local src = f:read("*a")
+    f:close()
+    local chunk, load_err = raw_load(src, "@" .. path, "t")
+    if not chunk then
+        error("error loading module '" .. name .. "' from " .. path .. ": " .. load_err, 2)
+    end
+    return chunk, path
+end
+local searchers = package.searchers or package.loaders
+if searchers then
+    -- Keep the preload searcher; replace the Lua-file searcher; drop the C
+    -- and all-in-one searchers.
+    for i = #searchers, 2, -1 do
+        searchers[i] = nil
+    end
+    searchers[2] = lua_source_searcher
+end
+package.loaded.io = nil
+package.loaded.os = safe_os
+package.loaded.debug = nil
+"""
+
+
+def validate_namespace_name(name):
+    """Check that ``name`` is an acceptable namespace name.
+
+    Args:
+        name: The proposed namespace name.
+
+    Returns:
+        The name, unchanged.
+
+    Raises:
+        ValueError: If the name is not 1-64 characters of letters, digits,
+            '_' or '-' starting with a letter or digit, or is reserved.
+    """
+    if not isinstance(name, str) or not NAMESPACE_NAME_RE.fullmatch(name):
+        raise ValueError(
+            "Invalid namespace name: use 1-64 letters, digits, '_' or '-', "
+            "starting with a letter or digit"
+        )
+    if name.lower() in RESERVED_NAMESPACE_NAMES:
+        raise ValueError(f"Namespace name '{name}' is reserved")
+    return name
+
+
+def _lua_attribute_filter(obj, attr_name, is_setting):
+    """Deny Lua access to private and dunder attributes of Python objects."""
+    if isinstance(attr_name, str) and attr_name.startswith('_'):
+        raise AttributeError(f"access to '{attr_name}' is not allowed")
+    return attr_name
 
 
 class Database:
@@ -41,6 +143,10 @@ class Database:
     Args:
         data_dir: Directory for storing database files. Defaults to './data'.
         plugins_dir: Optional directory for additional custom plugins.
+        unsafe_lua: Run queries with the full Lua standard library (io, os,
+            native modules) and Python access, as Liath did before 0.2. Only
+            for trusted, single-user setups. Defaults to False, or to True
+            when the ``LIATH_UNSAFE_LUA`` environment variable is ``1``.
         storage_type: Storage backend to use. Options:
             - 'auto': Try RocksDB first, fall back to LevelDB
             - 'rocksdb': Use RocksDB (requires rocksdb package)
@@ -59,8 +165,11 @@ class Database:
         >>> db.close()
     """
 
-    def __init__(self, data_dir='./data', plugins_dir=None, storage_type='auto'):
+    def __init__(self, data_dir='./data', plugins_dir=None, storage_type='auto', unsafe_lua=None):
         self.data_dir = data_dir
+        if unsafe_lua is None:
+            unsafe_lua = os.environ.get(UNSAFE_LUA_ENV) == '1'
+        self.unsafe_lua = bool(unsafe_lua)
         # User-provided plugins directory (optional)
         self.plugins_dir = plugins_dir
         self.namespaces = {}
@@ -99,15 +208,19 @@ class Database:
             lua: The Lua runtime instance to configure.
             namespace: The namespace name for namespace-specific paths.
         """
-        # Configure Lua package paths to include user-level luarocks and namespace-specific tree
-        setup_script = f"""
-            local home = os.getenv("HOME")
+        # Configure Lua package paths to include user-level luarocks and the
+        # namespace-specific tree. Paths are passed in as globals rather than
+        # formatted into the Lua source.
+        lua.globals()['__liath_ns_path'] = os.path.join(self.data_dir, 'namespaces', namespace)
+        setup_script = """
+            local home = os.getenv("HOME") or ""
             local lua_version = _VERSION:match("%d+%.%d+")
             package.path = package.path .. ";" .. home .. "/.luarocks/share/lua/" .. lua_version .. "/?.lua"
             package.path = package.path .. ";" .. home .. "/.luarocks/share/lua/" .. lua_version .. "/?/init.lua"
             package.cpath = package.cpath .. ";" .. home .. "/.luarocks/lib/lua/" .. lua_version .. "/?.so"
 
-            local ns_path = "{os.path.join(self.data_dir, 'namespaces', namespace)}"
+            local ns_path = __liath_ns_path
+            __liath_ns_path = nil
             package.path = package.path .. ";" .. ns_path .. "/share/lua/" .. lua_version .. "/?.lua"
             package.path = package.path .. ";" .. ns_path .. "/share/lua/" .. lua_version .. "/?/init.lua"
             package.cpath = package.cpath .. ";" .. ns_path .. "/lib/lua/" .. lua_version .. "/?.so"
@@ -171,6 +284,11 @@ class Database:
             with open(self.metadata_file, 'r') as f:
                 metadata = json.load(f)
                 for name, info in metadata.items():
+                    try:
+                        validate_namespace_name(name)
+                    except ValueError as e:
+                        warnings.warn(f"Skipping namespace {name!r} from metadata: {e}")
+                        continue
                     self.create_namespace(name, info.get('packages'))
         else:
             self.create_namespace('default')
@@ -196,9 +314,14 @@ class Database:
             name: Unique name for the namespace.
             packages: Optional set of pre-installed LuaRocks packages.
 
+        Raises:
+            ValueError: If the name is not a valid namespace name (see
+                ``validate_namespace_name``).
+
         Note:
             If the namespace already exists, this is a no-op.
         """
+        validate_namespace_name(name)
         if name not in self.namespaces:
             db_path = os.path.join(self.data_dir, f"{name}.db")
             self.namespaces[name] = {
@@ -262,8 +385,10 @@ class Database:
                 plugins_table[plugin.name] = plugin.get_lua_interface()
 
             # Create Lua runtime and configure paths
-            lua = LuaRuntime(unpack_returned_tuples=True)
+            lua = self._new_lua_runtime()
             self._configure_lua_paths(lua, namespace)
+            if not self.unsafe_lua:
+                lua.execute(_LUA_SANDBOX_SCRIPT)
 
             # Expose database and plugins as Lua globals
             lua.globals()['db'] = self.namespaces[namespace]['db']
@@ -282,6 +407,22 @@ class Database:
             result = lua.execute(wrapped_query)
 
             return self._format_result(result, return_format)
+
+    def _new_lua_runtime(self):
+        """Create a Lua runtime for one query.
+
+        With the sandbox on (the default) the runtime has no ``python.eval``
+        or ``python.builtins`` and Lua cannot read private or dunder
+        attributes of the Python objects it is given.
+        """
+        if self.unsafe_lua:
+            return LuaRuntime(unpack_returned_tuples=True)
+        return LuaRuntime(
+            unpack_returned_tuples=True,
+            register_eval=False,
+            register_builtins=False,
+            attribute_filter=_lua_attribute_filter,
+        )
 
     def _format_result(self, result, format):
         """Format a Lua query result for output.
@@ -358,8 +499,9 @@ class Database:
     def authenticate_user(self, username, password):
         """Authenticate a user with username and password.
 
-        Verifies the password against the stored hash using PBKDF2-HMAC-SHA256.
-        Supports legacy plaintext passwords for backwards compatibility.
+        Verifies the password against the stored hash using PBKDF2-HMAC-SHA256
+        and a constant-time comparison. A legacy plaintext entry is accepted
+        once and replaced with a hash on the first successful login.
 
         Args:
             username: The username to authenticate.
@@ -370,23 +512,37 @@ class Database:
         """
         stored = self.auth_db.get(username)
         if stored is None:
+            # Do the same amount of work as a real check so response time
+            # doesn't reveal whether the user exists.
+            hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), b'\x00' * 16, 200_000)
             return False
-        # Support legacy plaintext entries
         if not isinstance(stored, str):
             try:
                 stored = stored.decode('utf-8')
             except Exception:
-                pass
+                return False
         if stored and not stored.startswith('v1$'):
-            return stored == password
+            # Legacy plaintext entry from before hashing was added: compare in
+            # constant time, and on success replace it with a hash.
+            if not hmac.compare_digest(stored.encode('utf-8'), password.encode('utf-8')):
+                return False
+            self.auth_db.put(username, self._hash_password(password))
+            return True
         try:
             _, salt_hex, hash_hex = stored.split('$', 2)
             salt = binascii.unhexlify(salt_hex)
             expected = binascii.unhexlify(hash_hex)
             dk = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, 200_000)
-            return dk == expected
+            return hmac.compare_digest(dk, expected)
         except Exception:
             return False
+
+    @staticmethod
+    def _hash_password(password):
+        """Return the stored form of ``password``: ``v1$<salt hex>$<PBKDF2-SHA256 hex>``."""
+        salt = os.urandom(16)
+        dk = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, 200_000)
+        return 'v1$' + binascii.hexlify(salt).decode('ascii') + '$' + binascii.hexlify(dk).decode('ascii')
 
     def create_user(self, username, password):
         """Create a new user with secure password hashing.
@@ -403,10 +559,7 @@ class Database:
         """
         if self.auth_db.get(username) is not None:
             raise ValueError("User already exists")
-        salt = os.urandom(16)
-        dk = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, 200_000)
-        value = 'v1$' + binascii.hexlify(salt).decode('ascii') + '$' + binascii.hexlify(dk).decode('ascii')
-        self.auth_db.put(username, value)
+        self.auth_db.put(username, self._hash_password(password))
 
     def list_namespaces(self):
         """Get a list of all namespace names.
@@ -437,6 +590,8 @@ class Database:
         """
         if namespace not in self.namespaces:
             raise ValueError(f"Namespace '{namespace}' does not exist")
+        if not isinstance(package, str) or not package or package.startswith('-'):
+            raise ValueError(f"Invalid package name: {package!r}")
         ns_root = os.path.join(self.data_dir, 'namespaces', namespace)
         with tempfile.TemporaryDirectory() as temp_dir:
             try:

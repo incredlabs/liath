@@ -124,7 +124,7 @@ db.create_namespace("development")
 
 ```python
 # Organize by feature
-db.create_namespace("auth")      # Authentication data
+db.create_namespace("sessions")  # Session data
 db.create_namespace("cache")     # Cached data
 db.create_namespace("vectors")   # Vector embeddings
 ```
