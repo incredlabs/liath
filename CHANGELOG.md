@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The license metadata and README now say GPL-3.0, matching the LICENSE file.
   Version 0.1.0 on PyPI was labelled MIT.
 
+### Fixed
+
+- `return_format="markdown"` works for lists and scalars, and bullets every list item (#29).
+
 ## [0.1.0] - 2025-08-22
 
 ### Added

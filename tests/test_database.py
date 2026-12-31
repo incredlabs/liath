@@ -93,6 +93,15 @@ class TestLiathDatabase(unittest.TestCase):
         self.assertIsNone(self.execute_query("return db:get('batch_key1')"))
         self.assertEqual(self.execute_query("return db:get('batch_key2')"), 'batch_value2')
 
+    def test_markdown_of_lists_and_scalars(self):
+        def markdown(query):
+            return self.db.execute_query('test_namespace', query, 'markdown')
+
+        self.assertEqual(markdown("return {1, 2}"), "- 1\n- 2\n")
+        self.assertEqual(markdown("return 5"), "5")
+        self.assertEqual(markdown("return {a = {1, 2}}"), "- **a**: \n  - 1\n  - 2\n")
+        self.assertEqual(markdown("return {{b = 'x'}}"), "- \n  - **b**: x\n")
+
     def test_plugin_availability(self):
         # Return explicit booleans from Lua for presence checks
         self.assertTrue(self.execute_query("return plugins.db ~= nil"))

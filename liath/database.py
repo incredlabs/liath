@@ -303,7 +303,7 @@ class Database:
         elif format == 'yaml':
             return yaml.dump(self._lua_to_python(result))
         elif format == 'markdown':
-            return self._dict_to_markdown(self._lua_to_python(result))
+            return self._to_markdown(self._lua_to_python(result))
         else:
             raise ValueError(f"Unsupported return format: {format}")
 
@@ -334,25 +334,30 @@ class Database:
         else:
             return str(obj)
 
-    def _dict_to_markdown(self, d, level=0):
-        """Convert a dictionary to markdown formatted string.
+    def _to_markdown(self, value, level=0):
+        """Convert a dictionary, list or scalar to a markdown formatted string.
 
         Args:
-            d: Dictionary to convert.
+            value: Value to convert.
             level: Indentation level for nested structures.
 
         Returns:
-            Markdown formatted string representation.
+            Nested bullet list for dictionaries and lists, the plain string
+            value for anything else.
         """
+        if isinstance(value, dict):
+            items = [(f"- **{key}**: ", item) for key, item in value.items()]
+        elif isinstance(value, list):
+            items = [("- ", item) for item in value]
+        else:
+            return str(value)
         markdown = ""
-        for key, value in d.items():
-            markdown += "  " * level + f"- **{key}**: "
-            if isinstance(value, dict):
-                markdown += "\n" + self._dict_to_markdown(value, level + 1)
-            elif isinstance(value, list):
-                markdown += "\n" + "  " * (level + 1) + "- " + "\n  ".join(str(item) for item in value)
+        for bullet, item in items:
+            markdown += "  " * level + bullet
+            if isinstance(item, (dict, list)):
+                markdown += "\n" + self._to_markdown(item, level + 1)
             else:
-                markdown += str(value) + "\n"
+                markdown += str(item) + "\n"
         return markdown
 
     def authenticate_user(self, username, password):
